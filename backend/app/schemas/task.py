@@ -18,6 +18,7 @@ class TaskBase(BaseModel):
     assignee: str = "Me"
     dependencies: List[str] = []
     subtasks: List[Subtask] = []
+    work_item_id: Optional[str] = None
 
 class TaskCreate(TaskBase):
     pass
@@ -33,6 +34,7 @@ class TaskUpdate(BaseModel):
     assignee: Optional[str] = None
     dependencies: Optional[List[str]] = None
     subtasks: Optional[List[Subtask]] = None
+    work_item_id: Optional[str] = None
 
 class TaskResponse(TaskBase):
     id: str

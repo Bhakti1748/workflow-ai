@@ -1,5 +1,5 @@
 import React from 'react';
-import { Menu, Plus, Calendar, Database, Sparkles, Loader2 } from 'lucide-react';
+import { Menu, Plus, Calendar, Database, Loader2, LogOut } from 'lucide-react';
 
 interface HeaderProps {
   onOpenMobileSidebar: () => void;
@@ -7,6 +7,9 @@ interface HeaderProps {
   onNavigatePlanner: () => void;
   onLoadDemo: () => void;
   isLoadingDemo?: boolean;
+  userEmail?: string | null;
+  onSignOut?: () => void;
+  isSigningOut?: boolean;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -15,6 +18,9 @@ export const Header: React.FC<HeaderProps> = ({
   onNavigatePlanner,
   onLoadDemo,
   isLoadingDemo = false,
+  userEmail,
+  onSignOut,
+  isSigningOut = false,
 }) => {
   const getGreeting = () => {
     const hour = new Date().getHours();
@@ -84,6 +90,31 @@ export const Header: React.FC<HeaderProps> = ({
           <Plus className="w-4 h-4" />
           <span>Add Work</span>
         </button>
+
+        {/* Authenticated User Email & Logout */}
+        {userEmail && onSignOut && (
+          <div className="hidden md:flex items-center gap-2 pl-2 ml-1 border-l border-slate-200">
+            <span
+              className="text-xs font-medium text-slate-600 max-w-[160px] truncate"
+              title={userEmail}
+            >
+              {userEmail}
+            </span>
+            <button
+              onClick={onSignOut}
+              disabled={isSigningOut}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:text-rose-600 hover:bg-rose-50 rounded-xl border border-slate-200 hover:border-rose-200 transition-colors disabled:opacity-50"
+              title="Sign out"
+            >
+              {isSigningOut ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <LogOut className="w-3.5 h-3.5" />
+              )}
+              <span>Log out</span>
+            </button>
+          </div>
+        )}
       </div>
     </header>
   );

@@ -11,18 +11,26 @@ import {
   CheckCircle2,
   HardDrive,
   Key,
+  LogOut,
+  UserCheck,
 } from 'lucide-react';
 
 interface SettingsPageProps {
   onReloadDemo: () => void;
   onClearWorkspace: () => void;
   taskCount: number;
+  userEmail?: string | null;
+  onSignOut?: () => void;
+  isSigningOut?: boolean;
 }
 
 export const SettingsPage: React.FC<SettingsPageProps> = ({
   onReloadDemo,
   onClearWorkspace,
   taskCount,
+  userEmail,
+  onSignOut,
+  isSigningOut = false,
 }) => {
   const { addToast } = useToast();
   const [health, setHealth] = useState<{
@@ -49,9 +57,34 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       <div>
         <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">Workspace Settings</h1>
         <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-          Configure AI keys, inspect local SQLite database, and manage demo datasets
+          Configure AI keys, inspect Supabase PostgreSQL connection, and manage demo datasets
         </p>
       </div>
+
+      {/* Account & Session Card */}
+      {userEmail && onSignOut && (
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center shrink-0">
+              <UserCheck className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-sm font-bold text-slate-900">Authenticated Account</h2>
+              <p className="text-xs text-slate-600 truncate" title={userEmail}>
+                {userEmail}
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={onSignOut}
+            disabled={isSigningOut}
+            className="px-4 py-2 text-xs font-semibold text-rose-600 bg-rose-50/70 hover:bg-rose-100 rounded-xl border border-rose-200 transition-colors flex items-center justify-center gap-1.5 self-start sm:self-auto disabled:opacity-50"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span>{isSigningOut ? 'Signing out...' : 'Sign Out'}</span>
+          </button>
+        </div>
+      )}
 
       {/* 1. Gemini AI Configuration Card */}
       <div className="bg-white border border-slate-200/90 rounded-2xl p-6 shadow-xs space-y-4">
@@ -120,14 +153,14 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           </div>
           <div>
             <h2 className="text-sm font-bold text-slate-900">Database & Workspace Data</h2>
-            <p className="text-xs text-slate-500">Local SQLite storage with automatic relations</p>
+            <p className="text-xs text-slate-500">Supabase PostgreSQL with Row-Level Security</p>
           </div>
         </div>
 
         <div className="space-y-3 text-xs">
           <div className="flex justify-between py-1">
             <span className="text-slate-500 font-medium">Database engine:</span>
-            <span className="font-semibold text-slate-800">SQLite (workflow_ai.db)</span>
+            <span className="font-semibold text-slate-800">Supabase PostgreSQL (RLS Protected)</span>
           </div>
           <div className="flex justify-between py-1">
             <span className="text-slate-500 font-medium">Stored Tasks:</span>
@@ -158,7 +191,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           WorkFlow AI Architecture
         </h3>
         <p className="leading-relaxed text-slate-500">
-          Built for high-velocity productivity automation. Combines <strong>React + Vite + TypeScript + Tailwind CSS</strong> on the client with a <strong>FastAPI + SQLAlchemy SQLite</strong> engine and <strong>Gemini 3.8 Flash</strong> multimodal intelligence via the official <code className="bg-white px-1 py-0.5 rounded border border-slate-200 font-mono">google-genai</code> Python SDK.
+          Built for high-velocity productivity automation. Combines <strong>React + Vite + TypeScript + Tailwind CSS</strong> on the client with a <strong>FastAPI + Supabase PostgreSQL</strong> backend and <strong>Gemini 3.8 Flash</strong> multimodal intelligence via the official <code className="bg-white px-1 py-0.5 rounded border border-slate-200 font-mono">google-genai</code> Python SDK.
         </p>
       </div>
     </div>

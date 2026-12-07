@@ -13,15 +13,35 @@ import { TasksPage } from './pages/TasksPage';
 import { PlannerPage } from './pages/PlannerPage';
 import { AssistantPage } from './pages/AssistantPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { AuthPage, AuthRouteMode } from './pages/AuthPage';
+import { AuthProvider, useAuth } from './context/AuthContext';
+import { Loader2, Zap } from 'lucide-react';
 
 import { Task, TaskCreateInput, TaskUpdateInput } from './types/task';
 import { DashboardStats } from './types/dashboard';
 import { api } from './services/api';
 
+const AUTH_ROUTE_PATHS: Record<AuthRouteMode, string> = {
+  login: '/login',
+  signup: '/signup',
+  'forgot-password': '/forgot-password',
+  'reset-password': '/reset-password',
+};
+
+const getAuthModeFromPath = (pathname: string): AuthRouteMode | null => {
+  if (pathname === '/login') return 'login';
+  if (pathname === '/signup') return 'signup';
+  if (pathname === '/forgot-password') return 'forgot-password';
+  if (pathname === '/reset-password') return 'reset-password';
+  return null;
+};
+
 const MainApp: React.FC = () => {
   const { addToast } = useToast();
+  const { user, signOut } = useAuth();
   const [currentTab, setCurrentTab] = useState<NavItem>('dashboard');
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [isSigningOut, setIsSigningOut] = useState(false);
 
   // Core Data
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -198,6 +218,17 @@ const MainApp: React.FC = () => {
     }
   };
 
+  const handleSignOut = async () => {
+    setIsSigningOut(true);
+    const { error } = await signOut();
+    setIsSigningOut(false);
+    if (error) {
+      addToast('error', 'Sign out failed', error);
+    } else {
+      addToast('info', 'Signed out', 'You have been signed out safely.');
+    }
+  };
+
   const activeTaskCount = tasks.filter((t) => t.status !== 'completed').length;
 
   return (
@@ -212,6 +243,9 @@ const MainApp: React.FC = () => {
         activeTaskCount={activeTaskCount}
         isOpenMobile={mobileSidebarOpen}
         onCloseMobile={() => setMobileSidebarOpen(false)}
+        userEmail={user?.email}
+        onSignOut={handleSignOut}
+        isSigningOut={isSigningOut}
       />
 
       {/* Main Container */}
@@ -222,6 +256,9 @@ const MainApp: React.FC = () => {
           onNavigatePlanner={() => setCurrentTab('planner')}
           onLoadDemo={handleLoadDemoWorkspace}
           isLoadingDemo={loadingDemo}
+          userEmail={user?.email}
+          onSignOut={handleSignOut}
+          isSigningOut={isSigningOut}
         />
 
         <main className="flex-1 p-4 sm:p-8 max-w-7xl w-full mx-auto">
@@ -313,6 +350,9 @@ const MainApp: React.FC = () => {
               onReloadDemo={handleLoadDemoWorkspace}
               onClearWorkspace={handleClearWorkspace}
               taskCount={tasks.length}
+              userEmail={user?.email}
+              onSignOut={handleSignOut}
+              isSigningOut={isSigningOut}
             />
           )}
         </main>
@@ -383,11 +423,91 @@ const MainApp: React.FC = () => {
   );
 };
 
+const ProtectedRouter: React.FC = () => {
+  const { user, loading, isPasswordRecovery } = useAuth();
+  const [pathname, setPathname] = useState<string>(() => window.location.pathname);
+
+  const navigatePath = useCallback((nextPath: string) => {
+    if (window.location.pathname !== nextPath) {
+      window.history.pushState(null, '', nextPath);
+    }
+    setPathname(nextPath);
+  }, []);
+
+  useEffect(() => {
+    const onPopState = () => {
+      setPathname(window.location.pathname);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  useEffect(() => {
+    if (loading) return;
+
+    if (isPasswordRecovery) {
+      if (pathname !== '/reset-password') {
+        window.history.replaceState(null, '', '/reset-password');
+        setPathname('/reset-password');
+      }
+      return;
+    }
+
+    const authMode = getAuthModeFromPath(pathname);
+    if (!user && !authMode) {
+      window.history.replaceState(null, '', '/login');
+      setPathname('/login');
+    } else if (user && authMode) {
+      window.history.replaceState(null, '', '/');
+      setPathname('/');
+    }
+  }, [loading, user, isPasswordRecovery, pathname]);
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center gap-4 px-4">
+        <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-brand-600 via-indigo-600 to-violet-500 flex items-center justify-center text-white shadow-md shadow-brand-500/20">
+          <Zap className="w-5 h-5 fill-white text-white" />
+        </div>
+        <div className="flex items-center gap-2 text-sm font-semibold text-slate-700">
+          <Loader2 className="w-4 h-4 animate-spin text-brand-600" />
+          <span>Restoring your WorkFlow AI session...</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (isPasswordRecovery) {
+    return (
+      <AuthPage
+        mode="reset-password"
+        onNavigateMode={(mode) => navigatePath(AUTH_ROUTE_PATHS[mode])}
+        onAuthSuccess={() => navigatePath('/')}
+      />
+    );
+  }
+
+  if (!user) {
+    const authMode = getAuthModeFromPath(pathname) || 'login';
+    return (
+      <AuthPage
+        mode={authMode}
+        onNavigateMode={(mode) => navigatePath(AUTH_ROUTE_PATHS[mode])}
+        onAuthSuccess={() => navigatePath('/')}
+      />
+    );
+  }
+
+  return <MainApp key={user.id} />;
+};
+
 export const App: React.FC = () => {
   return (
-    <ToastProvider>
-      <MainApp />
-    </ToastProvider>
+    <AuthProvider>
+      <ToastProvider>
+        <ProtectedRouter />
+      </ToastProvider>
+    </AuthProvider>
   );
 };
 

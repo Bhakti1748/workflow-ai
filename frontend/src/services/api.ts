@@ -1,29 +1,70 @@
 import { Task, TaskCreateInput, TaskUpdateInput, ExtractionResult } from '../types/task';
 import { DashboardStats } from '../types/dashboard';
-import { DailyPlan, ScheduleSlot } from '../types/planner';
+import { DailyPlan } from '../types/planner';
 import { AssistantMessage, AssistantResponse } from '../types/assistant';
+import { supabase } from '../lib/supabase';
 
 const BASE_URL = import.meta.env.VITE_API_URL || '';
 
+async function getAccessToken(forceRefresh: boolean = false): Promise<string | null> {
+  if (forceRefresh) {
+    const { data, error } = await supabase.auth.refreshSession();
+    if (error) return null;
+    return data.session?.access_token ?? null;
+  }
+  const { data } = await supabase.auth.getSession();
+  return data.session?.access_token ?? null;
+}
+
+async function fetchWithAuth(url: string, options: RequestInit = {}): Promise<Response> {
+  const token = await getAccessToken(false);
+  const headers = new Headers(options.headers);
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+
+  let response = await fetch(url, { ...options, headers });
+
+  if (response.status === 401 && token) {
+    const refreshedToken = await getAccessToken(true);
+    if (refreshedToken) {
+      headers.set('Authorization', `Bearer ${refreshedToken}`);
+      response = await fetch(url, { ...options, headers });
+    }
+  }
+
+  return response;
+}
+
+async function parseErrorMessage(response: Response, fallback: string): Promise<string> {
+  let errorDetail = fallback;
+  try {
+    const errJson = await response.json();
+    errorDetail = errJson.detail || errJson.message || errorDetail;
+  } catch {
+    const text = await response.text();
+    if (text) errorDetail = text;
+  }
+  if (response.status === 401) {
+    return errorDetail || 'Your session expired. Please sign in again.';
+  }
+  return errorDetail;
+}
+
 async function request<T>(endpoint: string, options?: RequestInit): Promise<T> {
   const url = `${BASE_URL}${endpoint}`;
-  const response = await fetch(url, {
-    headers: {
-      'Content-Type': 'application/json',
-      ...options?.headers,
-    },
+  const headers = new Headers(options?.headers);
+  if (!headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+
+  const response = await fetchWithAuth(url, {
     ...options,
+    headers,
   });
 
   if (!response.ok) {
-    let errorDetail = 'An unexpected error occurred.';
-    try {
-      const errJson = await response.json();
-      errorDetail = errJson.detail || errJson.message || errorDetail;
-    } catch {
-      errorDetail = await response.text();
-    }
-    throw new Error(errorDetail);
+    throw new Error(await parseErrorMessage(response, 'An unexpected error occurred.'));
   }
 
   return response.json();
@@ -102,20 +143,13 @@ export const api = {
     formData.append('auto_analyze', String(autoAnalyze));
 
     const url = `${BASE_URL}/api/upload`;
-    const response = await fetch(url, {
+    const response = await fetchWithAuth(url, {
       method: 'POST',
       body: formData,
     });
 
     if (!response.ok) {
-      let errorDetail = 'Upload failed.';
-      try {
-        const errJson = await response.json();
-        errorDetail = errJson.detail || errJson.message || errorDetail;
-      } catch {
-        errorDetail = await response.text();
-      }
-      throw new Error(errorDetail);
+      throw new Error(await parseErrorMessage(response, 'Upload failed.'));
     }
 
     return response.json() as Promise<{
@@ -157,6 +191,7 @@ export const api = {
     request<{
       status: string;
       app: string;
+      database?: string;
       gemini_api_configured: boolean;
       model: string;
     }>('/api/health'),

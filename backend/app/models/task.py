@@ -2,12 +2,14 @@ from datetime import datetime, timezone
 import json
 import uuid
 from sqlalchemy import Column, String, Text, Integer, DateTime
-from app.database.base import Base
+from ..database.base import Base
 
 class Task(Base):
     __tablename__ = "tasks"
 
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id = Column(String(36), nullable=False, index=True, default="")
+    work_item_id = Column(String(36), nullable=True, index=True)
     title = Column(String(255), nullable=False)
     description = Column(Text, default="")
     priority = Column(String(20), default="medium")  # high, medium, low

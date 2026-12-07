@@ -11,14 +11,14 @@ if os.path.exists(_env_path):
     load_dotenv(_env_path)
 load_dotenv()
 
-from app.schemas.extraction import (
+from ..schemas.extraction import (
     ExtractionResult,
     ExtractedTask,
     ExtractedSubtask,
 )
-from app.schemas.plan import DailyPlanResponse, ScheduleSlot
-from app.schemas.assistant import AssistantResponse, AssistantMessage
-from app.models.task import Task
+from ..schemas.plan import DailyPlanResponse, ScheduleSlot
+from ..schemas.assistant import AssistantResponse, AssistantMessage
+from ..models.task import Task
 
 logger = logging.getLogger(__name__)
 
@@ -247,7 +247,10 @@ def ask_assistant_with_gemini(query: str, tasks: List[Task], history: List[Assis
             "assignee": t.assignee,
             "dependencies": t.dependencies,
             "subtasks_count": len(t.subtasks),
-            "subtasks_completed": len([s for s in t.subtasks if s.get("completed")]),
+            "subtasks_completed": len([
+                s for s in t.subtasks
+                if (s.get("completed") if isinstance(s, dict) else getattr(s, "completed", False))
+            ]),
         })
 
     if not is_api_configured():

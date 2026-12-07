@@ -1,7 +1,7 @@
 from datetime import datetime, date, timedelta
 from typing import List
-from app.models.task import Task
-from app.schemas.dashboard import AISuggestion
+from ..models.task import Task
+from ..schemas.dashboard import AISuggestion
 
 def parse_date_flexibly(date_str: str) -> date | None:
     if not date_str:

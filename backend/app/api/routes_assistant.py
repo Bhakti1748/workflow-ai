@@ -1,19 +1,22 @@
 from fastapi import APIRouter, Depends
-from sqlalchemy.orm import Session
-from app.database.session import get_db
-from app.models.task import Task
-from app.schemas.assistant import AssistantRequest, AssistantResponse
-from app.ai.gemini_service import ask_assistant_with_gemini
+
+from ..auth.supabase_auth import AuthenticatedUser, get_current_user
+from ..schemas.assistant import AssistantRequest, AssistantResponse
+from ..services import supabase_store
+from ..ai.gemini_service import ask_assistant_with_gemini
 
 router = APIRouter(prefix="/api/assistant", tags=["AI Assistant"])
 
+
 @router.post("", response_model=AssistantResponse)
 @router.post("/chat", response_model=AssistantResponse)
-def chat_with_assistant(payload: AssistantRequest, db: Session = Depends(get_db)):
-    tasks = db.query(Task).all()
-    response = ask_assistant_with_gemini(
+def chat_with_assistant(
+    payload: AssistantRequest,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+):
+    tasks = supabase_store.get_tasks(user=current_user)
+    return ask_assistant_with_gemini(
         query=payload.query,
         tasks=tasks,
-        history=payload.history
+        history=payload.history,
     )
-    return response

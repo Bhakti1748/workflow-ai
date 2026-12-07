@@ -4,10 +4,13 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
 
-from app.database.session import init_db, SessionLocal
-from app.models.task import Task
-from app.services.demo_data import seed_demo_workspace
-from app.api import (
+_backend_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_env_path = os.path.join(_backend_dir, ".env")
+if os.path.exists(_env_path):
+    load_dotenv(_env_path)
+load_dotenv()
+
+from .api import (
     routes_tasks,
     routes_analyze,
     routes_planner,
@@ -16,15 +19,8 @@ from app.api import (
     routes_demo,
 )
 
-load_dotenv()
-
-# Initialize SQLite tables on import and lifespan
-init_db()
-
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Ensure database schema is ready; do NOT auto-seed so workspace starts clean
-    init_db()
     yield
 
 app = FastAPI(
@@ -38,7 +34,7 @@ app = FastAPI(
 origins = os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000").split(",")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Allow all during development/hackathon for seamless access
+    allow_origins=["*"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -56,6 +52,7 @@ app.include_router(routes_demo.router)
 def root():
     return {
         "message": "WorkFlow AI API is running",
+        "database": "Supabase PostgreSQL",
         "docs": "/docs",
         "version": "1.0.0"
     }
@@ -64,4 +61,4 @@ if __name__ == "__main__":
     import uvicorn
     port = int(os.getenv("PORT", 8000))
     host = os.getenv("HOST", "0.0.0.0")
-    uvicorn.run("app.main:app", host=host, port=port, reload=True)
+    uvicorn.run("backend.app.main:app", host=host, port=port, reload=True)

@@ -2,13 +2,15 @@ from datetime import date, timedelta
 import uuid
 from typing import List
 from sqlalchemy.orm import Session
-from app.models.task import Task
-from app.models.plan import DailyPlan
+from ..models.task import Task
+from ..models.plan import DailyPlan
+from ..models.work_item import WorkItem
 
-def seed_demo_workspace(db: Session) -> List[Task]:
-    """Clears existing tasks and populates the database with realistic demo tasks including the required demo scenario."""
-    db.query(Task).delete()
-    db.query(DailyPlan).delete()
+def seed_demo_workspace(db: Session, user_id: str) -> List[Task]:
+    """Clears the current user's tasks/plans and populates demo tasks scoped to that user."""
+    db.query(Task).filter(Task.user_id == user_id).delete()
+    db.query(DailyPlan).filter(DailyPlan.user_id == user_id).delete()
+    db.query(WorkItem).filter(WorkItem.user_id == user_id).delete()
     db.commit()
 
     today = date.today()
@@ -165,6 +167,7 @@ def seed_demo_workspace(db: Session) -> List[Task]:
     ]
 
     for t in demo_tasks:
+        t.user_id = user_id
         db.add(t)
 
     db.commit()

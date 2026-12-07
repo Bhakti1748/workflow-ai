@@ -8,6 +8,7 @@ import {
   Settings,
   X,
   Zap,
+  LogOut,
 } from 'lucide-react';
 
 export type NavItem = 'dashboard' | 'tasks' | 'planner' | 'assistant' | 'add-work' | 'settings';
@@ -19,6 +20,9 @@ interface SidebarProps {
   isOpenMobile: boolean;
   onCloseMobile: () => void;
   isAiConfigured?: boolean;
+  userEmail?: string | null;
+  onSignOut?: () => void;
+  isSigningOut?: boolean;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -27,6 +31,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   activeTaskCount,
   isOpenMobile,
   onCloseMobile,
+  userEmail,
+  onSignOut,
+  isSigningOut = false,
 }) => {
   const navItems = [
     { id: 'dashboard' as NavItem, label: 'Dashboard', icon: LayoutDashboard },
@@ -153,6 +160,27 @@ export const Sidebar: React.FC<SidebarProps> = ({
             Autonomous agent analyzing notes, extracting tasks & building daily plans.
           </p>
         </div>
+
+        {/* Authenticated User Footer */}
+        {userEmail && onSignOut && (
+          <div className="px-3.5 py-3 border-t border-slate-100 flex items-center justify-between gap-2 bg-slate-50/60">
+            <div className="min-w-0">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Signed in</p>
+              <p className="text-xs font-semibold text-slate-700 truncate" title={userEmail}>
+                {userEmail}
+              </p>
+            </div>
+            <button
+              onClick={onSignOut}
+              disabled={isSigningOut}
+              className="p-2 rounded-xl text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition-colors shrink-0 disabled:opacity-50"
+              title="Log out"
+              aria-label="Log out"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          </div>
+        )}
       </aside>
     </>
   );

@@ -1,19 +1,35 @@
 import uuid
 from typing import List, Optional
+from fastapi import HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy import or_
-from app.models.task import Task
-from app.schemas.task import TaskCreate, TaskUpdate, Subtask
+from ..models.task import Task
+from ..models.work_item import WorkItem
+from ..schemas.task import TaskCreate, TaskUpdate
+
+
+def _verify_work_item_ownership(db: Session, work_item_id: Optional[str], user_id: str) -> None:
+    if not work_item_id:
+        return
+    work_item = (
+        db.query(WorkItem)
+        .filter(WorkItem.id == work_item_id, WorkItem.user_id == user_id)
+        .first()
+    )
+    if not work_item:
+        raise HTTPException(status_code=404, detail="Work item not found")
+
 
 def get_tasks(
     db: Session,
+    user_id: str,
     status: Optional[str] = None,
     priority: Optional[str] = None,
     category: Optional[str] = None,
     assignee: Optional[str] = None,
     search: Optional[str] = None,
 ) -> List[Task]:
-    query = db.query(Task)
+    query = db.query(Task).filter(Task.user_id == user_id)
     if status and status != "all":
         query = query.filter(Task.status == status)
     if priority and priority != "all":
@@ -34,10 +50,14 @@ def get_tasks(
         )
     return query.order_by(Task.created_at.desc()).all()
 
-def get_task_by_id(db: Session, task_id: str) -> Optional[Task]:
-    return db.query(Task).filter(Task.id == task_id).first()
 
-def create_task(db: Session, data: TaskCreate) -> Task:
+def get_task_by_id(db: Session, task_id: str, user_id: str) -> Optional[Task]:
+    return db.query(Task).filter(Task.id == task_id, Task.user_id == user_id).first()
+
+
+def create_task(db: Session, data: TaskCreate, user_id: str) -> Task:
+    _verify_work_item_ownership(db, data.work_item_id, user_id)
+
     task_id = str(uuid.uuid4())
     subtasks_dicts = []
     for st in data.subtasks:
@@ -46,9 +66,11 @@ def create_task(db: Session, data: TaskCreate) -> Task:
             "title": st.title,
             "completed": st.completed,
         })
-    
+
     task = Task(
         id=task_id,
+        user_id=user_id,
+        work_item_id=data.work_item_id,
         title=data.title,
         description=data.description or "",
         priority=data.priority,
@@ -65,11 +87,15 @@ def create_task(db: Session, data: TaskCreate) -> Task:
     db.refresh(task)
     return task
 
-def update_task(db: Session, task_id: str, data: TaskUpdate) -> Optional[Task]:
-    task = get_task_by_id(db, task_id)
+
+def update_task(db: Session, task_id: str, data: TaskUpdate, user_id: str) -> Optional[Task]:
+    task = get_task_by_id(db, task_id, user_id)
     if not task:
         return None
-    
+
+    if data.work_item_id is not None:
+        _verify_work_item_ownership(db, data.work_item_id, user_id)
+        task.work_item_id = data.work_item_id
     if data.title is not None:
         task.title = data.title
     if data.description is not None:
@@ -98,22 +124,25 @@ def update_task(db: Session, task_id: str, data: TaskUpdate) -> Optional[Task]:
     db.refresh(task)
     return task
 
-def delete_task(db: Session, task_id: str) -> bool:
-    task = get_task_by_id(db, task_id)
+
+def delete_task(db: Session, task_id: str, user_id: str) -> bool:
+    task = get_task_by_id(db, task_id, user_id)
     if not task:
         return False
     db.delete(task)
     db.commit()
     return True
 
-def batch_create_tasks(db: Session, tasks_data: List[TaskCreate]) -> List[Task]:
+
+def batch_create_tasks(db: Session, tasks_data: List[TaskCreate], user_id: str) -> List[Task]:
     created = []
     for item in tasks_data:
-        created.append(create_task(db, item))
+        created.append(create_task(db, item, user_id))
     return created
 
-def toggle_subtask(db: Session, task_id: str, subtask_id: str) -> Optional[Task]:
-    task = get_task_by_id(db, task_id)
+
+def toggle_subtask(db: Session, task_id: str, subtask_id: str, user_id: str) -> Optional[Task]:
+    task = get_task_by_id(db, task_id, user_id)
     if not task:
         return None
     current_subtasks = task.subtasks
@@ -123,15 +152,16 @@ def toggle_subtask(db: Session, task_id: str, subtask_id: str) -> Optional[Task]
             st["completed"] = not st.get("completed", False)
             updated = True
             break
-    if updated:
-        task.subtasks = current_subtasks
-        # If all subtasks completed, option to complete or keep in progress
-        db.commit()
-        db.refresh(task)
+    if not updated:
+        return None
+    task.subtasks = current_subtasks
+    db.commit()
+    db.refresh(task)
     return task
 
-def append_subtasks(db: Session, task_id: str, new_subtask_titles: List[str]) -> Optional[Task]:
-    task = get_task_by_id(db, task_id)
+
+def append_subtasks(db: Session, task_id: str, new_subtask_titles: List[str], user_id: str) -> Optional[Task]:
+    task = get_task_by_id(db, task_id, user_id)
     if not task:
         return None
     current = task.subtasks

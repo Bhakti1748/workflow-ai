@@ -1,43 +1,27 @@
 from datetime import date, timedelta
 from collections import defaultdict
 from fastapi import APIRouter, Depends
-from sqlalchemy.orm import Session
 
-from app.database.session import get_db
-from app.models.task import Task
-from app.schemas.dashboard import DashboardStats, CategoryMetric
-from app.schemas.task import TaskResponse
-from app.services.suggestion_service import generate_suggestions, parse_date_flexibly
+from ..auth.supabase_auth import AuthenticatedUser, get_current_user
+from ..schemas.dashboard import DashboardStats, CategoryMetric
+from ..services import supabase_store
+from ..services.suggestion_service import generate_suggestions, parse_date_flexibly
 
 router = APIRouter(prefix="/api/dashboard", tags=["Dashboard"])
 
-def to_task_response(task) -> TaskResponse:
-    return TaskResponse(
-        id=task.id,
-        title=task.title,
-        description=task.description or "",
-        priority=task.priority,
-        status=task.status,
-        deadline=task.deadline or "",
-        estimated_minutes=task.estimated_minutes or 30,
-        category=task.category or "General",
-        assignee=task.assignee or "Me",
-        dependencies=task.dependencies,
-        subtasks=task.subtasks,
-        created_at=task.created_at,
-        updated_at=task.updated_at,
-    )
 
 @router.get("", response_model=DashboardStats)
-def get_dashboard_data(db: Session = Depends(get_db)):
-    tasks = db.query(Task).all()
+def get_dashboard_data(
+    current_user: AuthenticatedUser = Depends(get_current_user),
+):
+    tasks = supabase_store.get_tasks(user=current_user)
     today = date.today()
 
     total_tasks = len(tasks)
     completed_tasks = len([t for t in tasks if t.status == "completed"])
     in_progress_tasks = len([t for t in tasks if t.status == "in_progress"])
     high_priority_tasks = len([t for t in tasks if t.priority == "high" and t.status != "completed"])
-    
+
     overdue_count = 0
     upcoming_deadlines = []
     today_tasks = []
@@ -50,7 +34,7 @@ def get_dashboard_data(db: Session = Depends(get_db)):
         if t.status == "completed":
             cat_completed[t.category or "General"] += 1
 
-        parsed_d = parse_date_flexibly(t.deadline)
+        parsed_d = parse_date_flexibly(t.deadline or "")
         if t.status != "completed":
             if parsed_d and parsed_d < today:
                 overdue_count += 1
@@ -59,25 +43,17 @@ def get_dashboard_data(db: Session = Depends(get_db)):
             elif t.deadline and t.deadline.lower() in ("today", "tomorrow"):
                 upcoming_deadlines.append((today, t))
 
-            # Items for today's focus queue
             if t.status == "in_progress" or (parsed_d and parsed_d <= today + timedelta(days=1)) or t.priority == "high":
                 today_tasks.append(t)
 
-    # Sort upcoming deadlines by date
     upcoming_deadlines.sort(key=lambda x: x[0])
-    upcoming_tasks_sorted = [to_task_response(item[1]) for item in upcoming_deadlines[:6]]
-
-    # Ensure today's tasks is capped to top 6
-    today_tasks_resp = [to_task_response(t) for t in today_tasks[:6]]
+    upcoming_tasks_sorted = [item[1] for item in upcoming_deadlines[:6]]
+    today_tasks_resp = today_tasks[:6]
 
     completion_rate = round((completed_tasks / total_tasks * 100), 1) if total_tasks > 0 else 0.0
-    
-    # Today's progress: ratio of today's completed items vs total today
     today_total = len(today_tasks_resp) + len([t for t in tasks if t.status == "completed"])
     today_progress = round((completed_tasks / today_total * 100), 1) if today_total > 0 else completion_rate
-
     total_est_minutes = sum(t.estimated_minutes or 30 for t in tasks if t.status != "completed")
-
     suggestions = generate_suggestions(tasks)
 
     categories_list = [

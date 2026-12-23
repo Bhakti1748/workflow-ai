@@ -1,4 +1,12 @@
-import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
+
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  useCallback,
+  useRef,
+} from 'react';
 import { Session, User } from '@supabase/supabase-js';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 
@@ -23,15 +31,30 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
-export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+const hasRecoveryTypeInUrl = (): boolean => {
+  const hashParams = new URLSearchParams(
+    window.location.hash.replace(/^#/, '')
+  );
+  const searchParams = new URLSearchParams(window.location.search);
+
+  return (
+    hashParams.get('type') === 'recovery' ||
+    searchParams.get('type') === 'recovery'
+  );
+};
+
+export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
+  children,
+}) => {
   const [session, setSession] = useState<Session | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
-  const [isPasswordRecovery, setIsPasswordRecovery] = useState(() => {
-    const hash = window.location.hash;
-    const search = window.location.search;
-    return hash.includes('type=recovery') || search.includes('type=recovery');
-  });
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState(
+    hasRecoveryTypeInUrl
+  );
+
+  // Prevent getSession() from overwriting a newer auth event.
+  const authEventReceived = useRef(false);
 
   useEffect(() => {
     if (!isSupabaseConfigured) {
@@ -41,34 +64,50 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     let mounted = true;
 
-    supabase.auth
-      .getSession()
-      .then(({ data, error }) => {
-        if (!mounted) return;
-        if (error) {
-          console.error('Failed to restore Supabase session:', error.message);
-        }
-        setSession(data.session ?? null);
-        setUser(data.session?.user ?? null);
-      })
-      .finally(() => {
-        if (mounted) setLoading(false);
-      });
-
+    // Register the listener before restoring the session.
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, nextSession) => {
       if (!mounted) return;
+
+      authEventReceived.current = true;
+
       setSession(nextSession ?? null);
       setUser(nextSession?.user ?? null);
       setLoading(false);
 
       if (event === 'PASSWORD_RECOVERY') {
         setIsPasswordRecovery(true);
-      } else if (event === 'SIGNED_OUT') {
+      }
+
+      if (event === 'SIGNED_OUT') {
         setIsPasswordRecovery(false);
       }
     });
+
+    // Restore the existing session.
+    supabase.auth
+      .getSession()
+      .then(({ data, error }) => {
+        if (!mounted || authEventReceived.current) return;
+
+        if (error) {
+          console.error('Failed to restore Supabase session:', error.message);
+        }
+
+        setSession(data.session ?? null);
+        setUser(data.session?.user ?? null);
+      })
+      .catch((error: unknown) => {
+        if (mounted) {
+          console.error('Failed to restore Supabase session:', error);
+        }
+      })
+      .finally(() => {
+        if (mounted) {
+          setLoading(false);
+        }
+      });
 
     return () => {
       mounted = false;
@@ -76,80 +115,121 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, []);
 
-  const signIn = useCallback(async (email: string, password: string): Promise<AuthActionResult> => {
-    if (!isSupabaseConfigured) {
-      return { error: 'Supabase is not configured. Check VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY.' };
-    }
-    const { error } = await supabase.auth.signInWithPassword({
-      email: email.trim(),
-      password,
-    });
-    if (error) {
-      return { error: error.message };
-    }
-    return { error: null };
-  }, []);
+  const signIn = useCallback(
+    async (email: string, password: string): Promise<AuthActionResult> => {
+      if (!isSupabaseConfigured) {
+        return {
+          error:
+            'Supabase is not configured. Check VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY.',
+        };
+      }
+
+      const { error } = await supabase.auth.signInWithPassword({
+        email: email.trim(),
+        password,
+      });
+
+      return { error: error?.message ?? null };
+    },
+    []
+  );
 
   const signUp = useCallback(
-    async (email: string, password: string, fullName?: string): Promise<AuthActionResult> => {
+    async (
+      email: string,
+      password: string,
+      fullName?: string
+    ): Promise<AuthActionResult> => {
       if (!isSupabaseConfigured) {
-        return { error: 'Supabase is not configured. Check VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY.' };
+        return {
+          error:
+            'Supabase is not configured. Check VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY.',
+        };
       }
+
       const { data, error } = await supabase.auth.signUp({
         email: email.trim(),
         password,
         options: {
           emailRedirectTo: `${window.location.origin}/login`,
-          data: fullName?.trim() ? { full_name: fullName.trim() } : undefined,
+          data: fullName?.trim()
+            ? { full_name: fullName.trim() }
+            : undefined,
         },
       });
+
       if (error) {
         return { error: error.message };
       }
-      const needsEmailConfirmation = Boolean(data.user && !data.session);
-      return { error: null, needsEmailConfirmation };
+
+      return {
+        error: null,
+        needsEmailConfirmation: Boolean(data.user && !data.session),
+      };
     },
     []
   );
 
-  const requestPasswordReset = useCallback(async (email: string): Promise<AuthActionResult> => {
-    if (!isSupabaseConfigured) {
-      return { error: 'Supabase is not configured. Check VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY.' };
-    }
-    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-      redirectTo: `${window.location.origin}/reset-password`,
-    });
-    if (error) {
-      return { error: error.message };
-    }
-    return { error: null };
-  }, []);
+  const requestPasswordReset = useCallback(
+    async (email: string): Promise<AuthActionResult> => {
+      if (!isSupabaseConfigured) {
+        return {
+          error:
+            'Supabase is not configured. Check VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY.',
+        };
+      }
 
-  const updatePassword = useCallback(async (newPassword: string): Promise<AuthActionResult> => {
-    if (!isSupabaseConfigured) {
-      return { error: 'Supabase is not configured. Check VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY.' };
-    }
-    const { error } = await supabase.auth.updateUser({
-      password: newPassword,
-    });
-    if (error) {
-      return { error: error.message };
-    }
-    setIsPasswordRecovery(false);
-    return { error: null };
-  }, []);
+      const { error } = await supabase.auth.resetPasswordForEmail(
+        email.trim(),
+        {
+          redirectTo: `${window.location.origin}/reset-password`,
+        }
+      );
+
+      return { error: error?.message ?? null };
+    },
+    []
+  );
+
+  const updatePassword = useCallback(
+    async (newPassword: string): Promise<AuthActionResult> => {
+      if (!isSupabaseConfigured) {
+        return {
+          error:
+            'Supabase is not configured. Check VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY.',
+        };
+      }
+
+      const { error } = await supabase.auth.updateUser({
+        password: newPassword,
+      });
+
+      if (error) {
+        return { error: error.message };
+      }
+
+      setIsPasswordRecovery(false);
+
+      return { error: null };
+    },
+    []
+  );
 
   const signOut = useCallback(async (): Promise<AuthActionResult> => {
     if (!isSupabaseConfigured) {
       return { error: null };
     }
+
     const { error } = await supabase.auth.signOut();
+
     if (error) {
       return { error: error.message };
     }
+
     setSession(null);
     setUser(null);
     setIsPasswordRecovery(false);
+
     return { error: null };
   }, []);
 
@@ -180,8 +260,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
 export const useAuth = (): AuthContextValue => {
   const ctx = useContext(AuthContext);
+
   if (!ctx) {
     throw new Error('useAuth must be used within an AuthProvider');
   }
+
   return ctx;
 };
